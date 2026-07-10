@@ -35,9 +35,10 @@ def main():
     for m in medicoes_pdf:
         med_por_pdf_id[m["ponto_id"]].append(m)
 
-    # Ordenar por data
+    # Ordenar por data_coleta e depois por relatorio_num desc,
+    # para que ao deduplicar por data fique o relatório mais recente
     for pid in med_por_pdf_id:
-        med_por_pdf_id[pid].sort(key=lambda x: x["data_coleta"])
+        med_por_pdf_id[pid].sort(key=lambda x: (x["data_coleta"], -x["relatorio_num"]))
 
     # ----------------------------------------------------------------
     # Construir pontos finais (260 pontos IMA + histórico PDF)
