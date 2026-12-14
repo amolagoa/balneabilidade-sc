@@ -53,12 +53,12 @@ def main():
         lat = float(item["LATITUDE"]) if item.get("LATITUDE") else None
         lon = float(item["LONGITUDE"]) if item.get("LONGITUDE") else None
 
-        # Últimas análises (API retorna últimas 5)
+        # API nova: apenas ULTIMA_COLETA + CONDICAO (sem histórico detalhado)
+        # API antiga: ANALISES com array de histórico
         analises = item.get("ANALISES", [])
         historico_recente = []
         for a in analises:
             data_raw = a.get("DATA", "")
-            # Converte dd/mm/yyyy → yyyy-mm-dd
             partes = data_raw.split("/")
             data_iso = f"{partes[2]}-{partes[1]}-{partes[0]}" if len(partes) == 3 else data_raw
             historico_recente.append({
@@ -68,8 +68,18 @@ def main():
                 "chuva": a.get("CHUVA", ""),
                 "temp_agua": float(a["TEMP_AGUA"]) if a.get("TEMP_AGUA") else None,
             })
-        historico_recente.sort(key=lambda x: x["data"])
 
+        # Fallback para nova estrutura da API (sem ANALISES)
+        if not historico_recente and item.get("ULTIMA_COLETA") and item.get("CONDICAO"):
+            historico_recente.append({
+                "data": item["ULTIMA_COLETA"],
+                "status": normalize_status(item["CONDICAO"]),
+                "nmp": None,
+                "chuva": None,
+                "temp_agua": None,
+            })
+
+        historico_recente.sort(key=lambda x: x["data"])
         ultimo_status = historico_recente[-1]["status"] if historico_recente else None
 
         pontos_ima.append({
