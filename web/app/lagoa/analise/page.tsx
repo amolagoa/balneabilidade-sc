@@ -1,5 +1,6 @@
 import { getPontos, getPontoHistorico } from "@/lib/data";
 import { AnaliseTemporadaClient } from "@/components/lagoa/AnaliseTemporadaClient";
+import { getPraiaBySlug } from "@/lib/praias";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -8,19 +9,8 @@ export const metadata: Metadata = {
     "Análise detalhada do histórico de balneabilidade da Lagoa da Conceição: timeline semanal, heatmap de pontos, comparação entre temporadas e ranking.",
 };
 
-const LAGOA_IDS = [
-  "ima_257", // P.37 — Servidão Pedro Manuel Fernandes
-  "ima_258", // P.38 — Trapiches dos Serviços de Transportes
-  "ima_259", // P.39 — acesso à Praia da Joaquina
-  "ima_260", // P.41 — Canto da Lagoa
-  "ima_261", // P.43 — acesso ao Rio Tavares
-  "ima_262", // P.61 — Av. das Rendeiras
-  "ima_337", // P.72 — Rua Canto da Amizade
-  "ima_390", // P.96 — Rua Orlando Carioni
-  "ima_391", // P.97 — Rua Vereador Osni Ortiga
-];
-
 export default async function LagoaAnalisePage() {
+  const LAGOA_IDS = getPraiaBySlug("lagoa")?.ids ?? [];
   const pontos = await getPontos();
   const lagoaPontos = LAGOA_IDS.map((id) => pontos.find((p) => p.id === id)).filter(Boolean) as typeof pontos;
 
