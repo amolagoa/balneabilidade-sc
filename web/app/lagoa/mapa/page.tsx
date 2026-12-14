@@ -1,6 +1,7 @@
 import { getPontos } from "@/lib/data";
 import { MapaPontos } from "@/components/mapa/MapaPontos";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { getPraiaBySlug } from "@/lib/praias";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -9,14 +10,10 @@ export const metadata: Metadata = {
     "Mapa interativo com os 9 pontos de monitoramento de balneabilidade da Lagoa da Conceição em Florianópolis.",
 };
 
-const LAGOA_IDS = [
-  "ima_257", "ima_258", "ima_259", "ima_260", "ima_261",
-  "ima_262", "ima_337", "ima_390", "ima_391",
-];
-
 const LAGOA_CENTER: [number, number] = [-27.612, -48.462];
 
 export default async function MapaLagoaPage() {
+  const LAGOA_IDS = getPraiaBySlug("lagoa")?.ids ?? [];
   const pontos = await getPontos();
   const lagoaPontos = LAGOA_IDS.map((id) => pontos.find((p) => p.id === id)).filter(Boolean) as typeof pontos;
 
