@@ -5,7 +5,9 @@ Salva em etl/pontos_ima.json (fonte canônica de pontos e coords).
 """
 import json
 import re
+import time
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from unidecode import unidecode
 import requests
 
@@ -14,6 +16,7 @@ PONTOS_FILE = ETL_DIR / "pontos_unicos.json"
 IMA_PONTOS_FILE = ETL_DIR / "pontos_ima.json"
 
 IMA_MAPA_URL = "https://balneabilidade.ima.sc.gov.br/relatorio/mapa"
+IMA_ANALISES_URL = "https://balneabilidade.ima.sc.gov.br/relatorio/analisesPonto"
 SESSION = requests.Session()
 SESSION.headers.update({"User-Agent": "balneabilidade-sc-comunidade/1.0"})
 
@@ -33,11 +36,48 @@ def normalize_status(s: str) -> str:
     return "indeterminado"
 
 
+def fetch_analises(codigo: str) -> list:
+    try:
+        resp = SESSION.post(IMA_ANALISES_URL, data={"codigo": codigo}, timeout=20)
+        analises = resp.json() or []
+        result = []
+        for a in analises:
+            data_raw = a.get("DATA", "")
+            partes = data_raw.split("/")
+            data_iso = f"{partes[2]}-{partes[1]}-{partes[0]}" if len(partes) == 3 else data_raw
+            resultado = a.get("RESULTADO", "")
+            result.append({
+                "data": data_iso,
+                "status": normalize_status(a.get("CONDICAO", "")),
+                "nmp": int(resultado) if resultado and resultado.isdigit() else None,
+                "chuva": a.get("CHUVA", "") or None,
+                "temp_agua": float(a["TEMP_AGUA"]) if a.get("TEMP_AGUA") else None,
+            })
+        return sorted(result, key=lambda x: x["data"])
+    except Exception:
+        return []
+
+
 def main():
     print("Buscando pontos oficiais da API do IMA...")
     resp = SESSION.post(IMA_MAPA_URL, timeout=30)
     data = resp.json()
     print(f"✓ {len(data)} pontos recebidos da API IMA")
+
+    # Buscar histórico detalhado (NMP/E.coli, chuva, temp) para todos os pontos em paralelo
+    print(f"Buscando histórico de análises (NMP, chuva, temp) para {len(data)} pontos...")
+    analises_map = {}
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        futures = {executor.submit(fetch_analises, item["CODIGO"]): item["CODIGO"] for item in data}
+        done = 0
+        for future in as_completed(futures):
+            codigo = futures[future]
+            analises_map[codigo] = future.result()
+            done += 1
+            if done % 50 == 0:
+                print(f"  ... {done}/{len(data)} pontos processados")
+    com_analises = sum(1 for v in analises_map.values() if v)
+    print(f"✓ {com_analises}/{len(data)} pontos com histórico de análises")
 
     # Estrutura canônica de cada ponto
     pontos_ima = []
@@ -45,7 +85,6 @@ def main():
         municipio = item.get("MUNICIPIO", "").title()
         praia = item.get("BALNEARIO", "").title()
         ponto_nome = item.get("PONTO_NOME", "")
-        # Extrai número do ponto: "Ponto 01" → 1
         m = re.search(r"\d+", ponto_nome)
         ponto_num = int(m.group()) if m else None
 
@@ -53,33 +92,18 @@ def main():
         lat = float(item["LATITUDE"]) if item.get("LATITUDE") else None
         lon = float(item["LONGITUDE"]) if item.get("LONGITUDE") else None
 
-        # API nova: apenas ULTIMA_COLETA + CONDICAO (sem histórico detalhado)
-        # API antiga: ANALISES com array de histórico
-        analises = item.get("ANALISES", [])
-        historico_recente = []
-        for a in analises:
-            data_raw = a.get("DATA", "")
-            partes = data_raw.split("/")
-            data_iso = f"{partes[2]}-{partes[1]}-{partes[0]}" if len(partes) == 3 else data_raw
-            historico_recente.append({
-                "data": data_iso,
-                "status": normalize_status(a.get("CONDICAO", "")),
-                "nmp": int(a["RESULTADO"]) if a.get("RESULTADO", "").isdigit() else None,
-                "chuva": a.get("CHUVA", ""),
-                "temp_agua": float(a["TEMP_AGUA"]) if a.get("TEMP_AGUA") else None,
-            })
+        historico_recente = analises_map.get(codigo, [])
 
-        # Fallback para nova estrutura da API (sem ANALISES)
+        # Fallback: se não teve resposta, usar ULTIMA_COLETA + CONDICAO do mapa
         if not historico_recente and item.get("ULTIMA_COLETA") and item.get("CONDICAO"):
-            historico_recente.append({
+            historico_recente = [{
                 "data": item["ULTIMA_COLETA"],
                 "status": normalize_status(item["CONDICAO"]),
                 "nmp": None,
                 "chuva": None,
                 "temp_agua": None,
-            })
+            }]
 
-        historico_recente.sort(key=lambda x: x["data"])
         ultimo_status = historico_recente[-1]["status"] if historico_recente else None
 
         pontos_ima.append({
