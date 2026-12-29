@@ -10,13 +10,15 @@ interface PontoDados {
 }
 
 interface Relatorio {
-  relatorio: number;
-  temporada: string;
+  relatorio: number | null;
+  temporada: string | null;
   data: string;
   key: string;
+  label: string;
 }
 
 function extrairRelatorios(dados: PontoDados[]): Relatorio[] {
+  // Relatórios dos PDFs
   const map = new Map<string, Relatorio>();
   dados.forEach(({ historico }) => {
     historico.forEach((m) => {
@@ -24,11 +26,21 @@ function extrairRelatorios(dados: PontoDados[]): Relatorio[] {
       const key = `${m.temporada}_${m.relatorio}`;
       const existing = map.get(key);
       if (!existing || m.data > existing.data) {
-        map.set(key, { relatorio: m.relatorio, temporada: m.temporada, data: m.data, key });
+        map.set(key, { relatorio: m.relatorio, temporada: m.temporada, data: m.data, key, label: "" });
       }
     });
   });
-  return Array.from(map.values()).sort((a, b) => b.data.localeCompare(a.data));
+  const lista = Array.from(map.values()).sort((a, b) => b.data.localeCompare(a.data));
+
+  // "Coleta mais recente" — última medição de cada ponto (pode ser API ou PDF)
+  const datas = dados.flatMap(({ historico }) => historico.map((m) => m.data)).filter(Boolean);
+  const dataMax = datas.length > 0 ? datas.sort().at(-1)! : "";
+  const temApi = dados.some(({ historico }) => historico.some((m) => m.fonte === "api"));
+  if (temApi || (lista[0] && dataMax > lista[0].data)) {
+    lista.unshift({ relatorio: null, temporada: null, data: dataMax, key: "__latest__", label: "Coleta mais recente" });
+  }
+
+  return lista;
 }
 
 function fmtData(iso: string): string {
@@ -55,9 +67,15 @@ export function UltimoRelatorioClient({ dadosPorPonto }: { dadosPorPonto: PontoD
   const pontosNoRelatorio = useMemo(() => {
     if (!selected) return [];
     return dadosPorPonto.map(({ ponto, historico }) => {
-      const medicao = historico.find(
-        (m) => m.relatorio === selected.relatorio && m.temporada === selected.temporada
-      );
+      let medicao: Medicao | undefined;
+      if (selected.key === "__latest__") {
+        // Última medição de cada ponto independente da fonte
+        medicao = [...historico].sort((a, b) => b.data.localeCompare(a.data))[0];
+      } else {
+        medicao = historico.find(
+          (m) => m.relatorio === selected.relatorio && m.temporada === selected.temporada
+        );
+      }
       return { ponto, medicao, status: medicao?.status ?? null };
     });
   }, [dadosPorPonto, selected]);
@@ -92,7 +110,9 @@ export function UltimoRelatorioClient({ dadosPorPonto }: { dadosPorPonto: PontoD
             >
               {relatorios.map((r, i) => (
                 <option key={r.key} value={r.key}>
-                  {i === 0 ? "⭐ " : ""}Relatório #{r.relatorio} · {r.temporada} · {fmtData(r.data)}
+                  {r.key === "__latest__"
+                    ? `⭐ Coleta mais recente · ${fmtData(r.data)}`
+                    : `${i === 0 ? "⭐ " : ""}Relatório #${r.relatorio} · ${r.temporada} · ${fmtData(r.data)}`}
                 </option>
               ))}
             </select>
@@ -116,7 +136,9 @@ export function UltimoRelatorioClient({ dadosPorPonto }: { dadosPorPonto: PontoD
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">
-                Relatório #{selected.relatorio} · {fmtData(selected.data)}
+                {selected.key === "__latest__"
+                  ? `Coleta mais recente · ${fmtData(selected.data)}`
+                  : `Relatório #${selected.relatorio} · ${fmtData(selected.data)}`}
                 {isUltimo && <span className="ml-2 bg-teal-600 text-white text-[10px] px-2 py-0.5 rounded-full">MAIS RECENTE</span>}
               </div>
               <div className={`text-2xl font-bold ${
@@ -181,13 +203,30 @@ export function UltimoRelatorioClient({ dadosPorPonto }: { dadosPorPonto: PontoD
                 <StatusChip status={status as any} />
               </div>
               <p className="text-xs text-gray-500 leading-relaxed line-clamp-2 mb-2">{ponto.descricao}</p>
-              {medicao?.nmp != null && (
-                <div className="text-xs font-mono text-gray-400">
-                  E. coli: <span className="font-semibold text-gray-600">{medicao.nmp.toLocaleString("pt-BR")} NMP/100mL</span>
+              {medicao && (medicao.nmp != null || medicao.chuva || medicao.temp_agua != null) && (
+                <div className="mt-2 pt-2 border-t border-gray-100 flex flex-wrap gap-x-3 gap-y-1">
+                  {medicao.nmp != null && (
+                    <div className="text-xs text-gray-500 flex items-center gap-1">
+                      <span>🧫</span>
+                      <span className={`font-semibold ${medicao.nmp > 800 ? "text-red-600" : "text-emerald-600"}`}>
+                        {medicao.nmp.toLocaleString("pt-BR")}
+                      </span>
+                      <span className="text-gray-400">NMP/100mL</span>
+                    </div>
+                  )}
+                  {medicao.temp_agua != null && (
+                    <div className="text-xs text-gray-500 flex items-center gap-1">
+                      <span>🌡️</span>
+                      <span className="font-semibold text-gray-700">{medicao.temp_agua}°C</span>
+                    </div>
+                  )}
+                  {medicao.chuva && (
+                    <div className="text-xs text-gray-500 flex items-center gap-1">
+                      <span>🌧️</span>
+                      <span className="text-gray-600">{medicao.chuva}</span>
+                    </div>
+                  )}
                 </div>
-              )}
-              {medicao?.chuva && (
-                <div className="text-xs text-gray-400 mt-0.5">Chuva: {medicao.chuva}</div>
               )}
             </a>
           ))}

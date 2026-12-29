@@ -36,6 +36,9 @@ function MiniBar({ historico }: { historico: Medicao[] }) {
               <div className="bg-gray-900 text-white text-xs rounded-lg px-2.5 py-1.5 whitespace-nowrap shadow-xl text-center">
                 <div className="font-semibold">{fmtData(m.data)}</div>
                 <div className={labelColor}>{label}</div>
+                {m.nmp != null && <div className="text-gray-300 mt-0.5">E. coli: {m.nmp.toLocaleString("pt-BR")} NMP/100mL</div>}
+                {m.temp_agua != null && <div className="text-gray-300">Temp: {m.temp_agua}°C</div>}
+                {m.chuva && <div className="text-gray-300">Chuva: {m.chuva}</div>}
               </div>
               <div className="w-0 h-0 border-l-4 border-r-4 border-t-4 border-l-transparent border-r-transparent border-t-gray-900 mx-auto" />
             </div>
@@ -156,11 +159,18 @@ export function PontosLagoaClient({ dadosPorPonto }: { dadosPorPonto: PontoDados
                     )}
                   </div>
                   <p className="text-xs text-gray-500 mt-0.5 line-clamp-1">{ponto.descricao}</p>
-                  <div className="flex gap-3 mt-1.5 text-xs text-gray-400">
+                  <div className="flex gap-3 mt-1.5 text-xs text-gray-400 flex-wrap">
                     <span>{total} coletas</span>
                     <span className="text-emerald-600">{proprias} ✓</span>
                     <span className="text-red-500">{improprias} ✗</span>
                     {ultima && <span>Última: {fmtData(ultima.data)}</span>}
+                    {ultima?.nmp != null && (
+                      <span className={ultima.nmp > 800 ? "text-red-500 font-semibold" : "text-teal-600 font-semibold"}>
+                        🧫 {ultima.nmp.toLocaleString("pt-BR")}
+                      </span>
+                    )}
+                    {ultima?.temp_agua != null && <span>🌡️ {ultima.temp_agua}°C</span>}
+                    {ultima?.chuva && <span>🌧️ {ultima.chuva}</span>}
                   </div>
                 </div>
 
@@ -175,6 +185,36 @@ export function PontosLagoaClient({ dadosPorPonto }: { dadosPorPonto: PontoDados
               {isExpanded && (
                 <div className="px-4 pb-5 border-t border-gray-100">
                   <div className="pt-4 space-y-4">
+                    {/* Última coleta com dados de E. coli / chuva / temp */}
+                    {ultima && (ultima.nmp != null || ultima.chuva || ultima.temp_agua != null) && (
+                      <div className="bg-teal-50 border border-teal-100 rounded-xl p-3">
+                        <div className="text-xs font-semibold text-teal-700 mb-2">Última coleta · {fmtData(ultima.data)}</div>
+                        <div className="flex flex-wrap gap-5">
+                          {ultima.nmp != null && (
+                            <div>
+                              <div className="text-[10px] text-gray-500 uppercase tracking-wide mb-0.5">E. coli</div>
+                              <div className={`text-sm font-bold ${ultima.nmp > 800 ? "text-red-600" : "text-emerald-700"}`}>
+                                {ultima.nmp.toLocaleString("pt-BR")} NMP/100mL
+                              </div>
+                              <div className="text-[10px] text-gray-400">{ultima.nmp > 800 ? "acima do limite" : "dentro do limite"}</div>
+                            </div>
+                          )}
+                          {ultima.temp_agua != null && (
+                            <div>
+                              <div className="text-[10px] text-gray-500 uppercase tracking-wide mb-0.5">Temperatura</div>
+                              <div className="text-sm font-bold text-gray-700">{ultima.temp_agua}°C</div>
+                            </div>
+                          )}
+                          {ultima.chuva && (
+                            <div>
+                              <div className="text-[10px] text-gray-500 uppercase tracking-wide mb-0.5">Chuva</div>
+                              <div className="text-sm font-bold text-gray-700">{ultima.chuva}</div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Barra de proporção */}
                     {total > 0 && (
                       <div>
